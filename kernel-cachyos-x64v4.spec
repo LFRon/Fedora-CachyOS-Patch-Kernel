@@ -1,5 +1,4 @@
 # Fedora bits
-ExclusiveArch: x86_64
 %define __spec_install_post %{__os_install_post}
 %define _build_id_links none
 %define _default_patch_fuzz 2
@@ -11,43 +10,43 @@ ExclusiveArch: x86_64
 %undefine _include_frame_pointers
 
 # Linux Kernel Versions
-%define _basekver 7.0
-%define _stablekver 0
+%define _basekver 7.3
+%define _stablekver 8
+# CachyOS Linux Kernel Release from https://github.com/CachyOS/linux/releases
+%define _cachyos_release 1
 
-# 用于跟进CachyOS补丁版本号
-# 这样就可以同时跟进CachyOS在同个内核版本下的多次补丁
-%define _patchver 2
 %define _rpmver %{version}-%{release}
 %define _kver %{_rpmver}.%{_arch}
-
-%if %{_stablekver} == 0
-    %define _tarkver %{_basekver}
-%else
-    %define _tarkver %{version}
-%endif
+%define _tarkver %{version}
+%define _tag cachyos-%{_tarkver}-%{_cachyos_release}
 
 # Build a minimal a kernel via modprobed.db
 # file to reduce build times
 %define _build_minimal 0
 
 # Builds the kernel with clang and enables
-# FullLTO
+# ThinLTO
 %define _build_lto 0
 
 # Builds nvidia-open kernel modules with
 # the kernel
 %define _nv_pkg open-gpu-kernel-modules-%{_nv_ver}
-
-# Compile Nvidia OpenGPU Kernel Modules as default
-%define _build_nv 0
-
-%define _nv_ver 580.126.18
+%if 0%{?fedora} >= 43
+    %define _build_nv 0
+    %define _nv_ver 580.119.02
+%elif 0%{?rhel}
+    %define _build_nv 0
+%else
+    %define _build_nv 0
+    %define _nv_ver 580.119.02
+    %define _nv_old 1
+%endif
 
 # Define the tickrate used by the kernel
 # Valid values: 100, 250, 300, 500, 600, 750 and 1000
 # An invalid value will not fail and continue to use
 # 1000Hz tickrate
-%define _hz_tick 1000
+%define _hz_tick 250
 
 # Defines the x86_64 ISA level used
 # to compile the kernel
@@ -68,16 +67,14 @@ ExclusiveArch: x86_64
     %define _lto_args CC=clang CXX=clang++ LD=ld.lld LLVM=1 LLVM_IAS=1
 %endif
 
-%define _kernel_src_dir linux-cachyos-%{_tarkver}-%{_patchver}
-%define _module_args KERNEL_UNAME=%{_kver} IGNORE_PREEMPT_RT_PRESENCE=1 SYSSRC=%{_builddir}/%{_kernel_src_dir} SYSOUT=%{_builddir}/%{_kernel_src_dir}
+%define _module_args KERNEL_UNAME=%{_kver} IGNORE_PREEMPT_RT_PRESENCE=1 SYSSRC=%{_builddir}/linux-%{_tag} SYSOUT=%{_builddir}/linux-%{_tag}
 
 Name:           kernel-cachyos%{?_lto_args:-lto}
-Summary:        Linux BORE %{?_lto_args:+ LTO }Cachy Sauce Kernel by CachyOS with other patches and improvements.
+Summary:        Linux %{?_lto_args:+ LTO }Cachy Sauce Kernel by CachyOS with other patches and improvements.
 Version:        %{_basekver}.%{_stablekver}
-
 Release:        x64v%{_x86_64_lvl}_cachyos%{_patchver}%{?_lto_args:.lto}%{?dist}
 License:        GPL-2.0-only
-URL:            https://copr.fedorainfracloud.org/coprs/mozixun/CachyOS-Kernel-LTO-x64-v4
+URL:            https://cachyos.org
 
 Requires:       kernel-core-uname-r = %{_kver}
 Requires:       kernel-modules-uname-r = %{_kver}
@@ -104,19 +101,17 @@ BuildRequires:  perl-interpreter
 BuildRequires:  python3-devel
 BuildRequires:  python3-pyyaml
 BuildRequires:  python-srpm-macros
-BuildRequires:  rust
-
-%if %{_build_lto}
+BuildRequires:  rust, rust-src, bindgen, rustfmt, clippy
 BuildRequires:  clang
 BuildRequires:  lld
 BuildRequires:  llvm
-%endif
 
 %if %{_build_nv}
 BuildRequires:  gcc-c++
 %endif
 
-Source0:        https://github.com/CachyOS/linux/archive/refs/tags/cachyos-%{_basekver}.%{_stablekver}-%{_patchver}.tar.gz
+# Indexes 0-9 are reserved for the kernel. 10-19 will be reserved for NVIDIA
+Source0:        https://github.com/CachyOS/linux/archive/refs/tags/%{_tag}.tar.gz
 Source1:        https://raw.githubusercontent.com/CachyOS/linux-cachyos/master/linux-cachyos/config
 
 %if %{_build_minimal}
@@ -130,22 +125,24 @@ Source2:        https://raw.githubusercontent.com/Frogging-Family/linux-tkg/mast
 Source10:       https://github.com/NVIDIA/open-gpu-kernel-modules/archive/%{_nv_ver}/%{_nv_pkg}.tar.gz
 %endif
 
-# Add BORE scheduler
-Patch0:         %{_patch_src}/sched/0001-bore-cachy.patch
+Patch0:         %{_patch_src}/misc/0001-acpi-call.patch
 
 %if %{_build_lto}
 Patch1:         %{_patch_src}/misc/dkms-clang.patch
 %endif
 
-Patch2:         %{_patch_src}/misc/0001-acpi-call.patch
-Patch3:         %{_patch_src}/misc/0001-handheld.patch
-Patch4:         %{_patch_src}/misc/0001-rt-i915.patch
+Patch2:         %{_patch_src}/misc/0001-handheld.patch
+Patch3:         %{_patch_src}/misc/0001-rt-i915.patch
+
+%if %{_build_nv}
+Patch10:        %{_patch_src}/misc/nvidia/0001-Enable-atomic-kernel-modesetting-by-default.patch
+%endif
 
 %description
-The meta package for %{name}.
+    The meta package for %{name}.
 
 %prep
-%setup -q %{?SOURCE10:-b 10} -n %{_kernel_src_dir}
+%setup -q %{?SOURCE10:-b 10} -n linux-%{_tag}
 %autopatch -p1 -v -M 9
 
     cp %{SOURCE1} .config
@@ -153,11 +150,12 @@ The meta package for %{name}.
     # Default configs to always enable
     # Enable CACHY sauce and the scheduler
     # used in the default linux-cachyos kernel
-    scripts/config -e CACHY -e SCHED_BORE
+    scripts/config -e CACHY
+    scripts/config -d CONFIG_SCHED_BORE
 
     # Use SElinux by default
     # https://github.com/sirlucjan/copr-linux-cachyos/pull/1
-    scripts/config --set-str CONFIG_LSM lockdown,yama,integrity,selinux,bpf,landlock,apparmor
+    scripts/config --set-str CONFIG_LSM lockdown,yama,integrity,selinux,bpf,landlock
 
     # Do not change the system's hostname
     scripts/config -u DEFAULT_HOSTNAME
@@ -183,37 +181,21 @@ The meta package for %{name}.
     scripts/config -e CONFIG_IMA_APPRAISE_BOOTPARAM
     scripts/config -e CONFIG_IMA_APPRAISE
     scripts/config -e CONFIG_IMA_ARCH_POLICY
-    scripts/config -e CONFIG_MODULE_SIG
-    scripts/config -e CONFIG_MODULE_SIG_ALL
-    scripts/config -e CONFIG_MODULE_SIG_SHA256
-    scripts/config -e CONFIG_SYSTEM_TRUSTED_KEYRING
-    scripts/config -e CONFIG_KEXEC_SIG
-    
 
-    %if %{_build_lto}
-        scripts/config -d CONFIG_LTO_NONE
-        scripts/config -d CONFIG_LTO_CLANG_THIN
-        scripts/config -e CONFIG_LTO_CLANG_FULL
-    %endif
+    # 启用CPU空闲关闭时钟中断功能
+    scripts/config -d CONFIG_HZ_PERIODIC
+    scripts/config -d CONFIG_NO_HZ_FULL
+    scripts/config -e CONFIG_NO_HZ_IDLE
 
-    # Enable CONFIG_PREEMPT as default
-    scripts/config -e CONFIG_PREEMPT_BUILD
-    scripts/config -e CONFIG_ARCH_HAS_PREEMPT_LAZY
+    # 启用PREEMPT_LAZY
     scripts/config -d CONFIG_PREEMPT
     scripts/config -d CONFIG_PREEMPT_VOLUNTARY
     scripts/config -d CONFIG_PREEMPT_RT
     scripts/config -e CONFIG_PREEMPT_LAZY
 
-    # Enable Compiler -o3 flag
-    scripts/config -d CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE
-    scripts/config -e CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE_O3
-
-    # Enable Clang AutoFDO and PROPELLER support
-    # scripts/config -e CONFIG_ARCH_SUPPORTS_AUTOFDO_CLANG
-    # scripts/config -e CONFIG_ARCH_SUPPORTS_PROPELLER_CLANG
-    # scripts/config -e CONFIG_AUTOFDO_CLANG
-    # scripts/config -e CONFIG_AUTOFDO_PROFILE_ACCURATE
-    # scripts/config -e CONFIG_PROPELLER_CLANG
+    %if %{_build_lto}
+        scripts/config -e LTO_CLANG_THIN
+    %endif
 
     %if %{_build_minimal}
         %make_build LSMOD=%{SOURCE2} localmodconfig
@@ -222,6 +204,13 @@ The meta package for %{name}.
     %endif
 
     diff -u %{SOURCE1} .config || :
+
+%if %{_build_nv}
+cd %{_builddir}/%{_nv_pkg}/kernel-open
+%patch -P 10 -p1
+cd ..
+%autopatch -p1 -v -m 11 -M 19
+%endif
 
 %build
     %make_build EXTRAVERSION=-%{release}.%{_arch} all
@@ -360,7 +349,6 @@ Provides:       kernel-core-uname-r = %{_kver}
 Provides:       kernel-uname-r = %{_kver}
 Provides:       installonlypkg(kernel)
 Requires:       kernel-modules-uname-r = %{_kver}
-Requires:       akmods
 Requires(pre):  /usr/bin/kernel-install
 Requires(pre):  coreutils
 Requires(pre):  dracut >= 027
@@ -382,6 +370,9 @@ Recommends:     linux-firmware
 %posttrans core
     rm -f %{_localstatedir}/lib/rpm-state/%{name}/installing_core_%{_kver}
     if [ ! -e /run/ostree-booted ]; then
+        # rpm-ostree 2026.1 runs dracut before depmod for third-party kernels,
+        # so ensure modules.dep exists before kernel-install invokes dracut.
+        depmod -a %{_kver}
         /bin/kernel-install add %{_kver} %{_kernel_dir}/vmlinuz || exit $?
         if [[ ! -e "/boot/symvers-%{_kver}.zst" ]]; then
             cp "%{_kernel_dir}/symvers.zst" "/boot/symvers-%{_kver}.zst"
@@ -419,7 +410,6 @@ Provides:       kernel-modules-extra-uname-r = %{_kver}
 Provides:       v4l2loopback-kmod = 0.14.0
 Provides:       installonlypkg(kernel-module)
 Requires:       kernel-uname-r = %{_kver}
-Requires:       clang llvm llvm-devel lld
 
 %description modules
     This package provides kernel modules for the %{name}-core kernel package.
@@ -501,7 +491,7 @@ Requires:       %{name}-devel = %{_rpmver}
 
 %if %{_build_nv}
 %package nvidia-open
-Summary:        nvidia-open kernel modules for %{name}
+Summary:        nvidia-open %{_nv_ver} kernel modules for %{name}
 Provides:       nvidia-kmod >= %{_nv_ver}
 Provides:       installonlypkg(kernel-module)
 Requires:       kernel-uname-r = %{_kver}
