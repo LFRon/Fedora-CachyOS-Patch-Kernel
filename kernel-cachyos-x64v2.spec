@@ -14,6 +14,8 @@
 %define _stablekver 8
 # CachyOS Linux Kernel Release from https://github.com/CachyOS/linux/releases
 %define _cachyos_release 1
+# Define patch version
+%define _patchver 1
 
 %define _rpmver %{version}-%{release}
 %define _kver %{_rpmver}.%{_arch}
