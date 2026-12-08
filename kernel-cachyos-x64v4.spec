@@ -132,7 +132,9 @@ Patch1:         %{_patch_src}/misc/dkms-clang.patch
 %endif
 
 Patch2:         %{_patch_src}/misc/0001-handheld.patch
-Patch3:         %{_patch_src}/misc/0001-rt-i915.patch
+Patch3:         https://raw.githubusercontent.com/LFRon/Fedora-CachyOS-Patch-Kernel/refs/heads/main/cachy-handheld-amdgpu-reenable-edp-common-modes.patch
+
+Patch4:         %{_patch_src}/misc/0001-rt-i915.patch
 
 %if %{_build_nv}
 Patch10:        %{_patch_src}/misc/nvidia/0001-Enable-atomic-kernel-modesetting-by-default.patch
