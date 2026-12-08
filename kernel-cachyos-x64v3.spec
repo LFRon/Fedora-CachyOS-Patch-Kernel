@@ -1,4 +1,5 @@
 # Fedora bits
+ExclusiveArch:  x86_64
 %define __spec_install_post %{__os_install_post}
 %define _build_id_links none
 %define _default_patch_fuzz 2
@@ -57,6 +58,10 @@
 # x86_64_v3
 %define _x86_64_lvl 3
 
+%if %{_x86_64_lvl} < 1 || %{_x86_64_lvl} > 4
+%error _x86_64_lvl must be 1, 2, 3 or 4
+%endif
+
 # Define variables for directory paths
 # to be used during packaging
 %define _kernel_dir /lib/modules/%{_kver}
@@ -71,7 +76,7 @@
 
 %define _module_args KERNEL_UNAME=%{_kver} IGNORE_PREEMPT_RT_PRESENCE=1 SYSSRC=%{_builddir}/linux-%{_tag} SYSOUT=%{_builddir}/linux-%{_tag}
 
-Name:           kernel-cachyos%{?_lto_args:-lto}
+Name:           kernel-cachyos-x64v%{_x86_64_lvl}%{?_lto_args:-lto}
 Summary:        Linux %{?_lto_args:+ LTO }Cachy Sauce Kernel by CachyOS with other patches and improvements.
 Version:        %{_basekver}.%{_stablekver}
 Release:        x64v%{_x86_64_lvl}_cachyos%{_patchver}%{?_lto_args:.lto}%{?dist}
@@ -81,14 +86,15 @@ URL:            https://cachyos.org
 Requires:       kernel-core-uname-r = %{_kver}
 Requires:       kernel-modules-uname-r = %{_kver}
 Requires:       kernel-modules-core-uname-r = %{_kver}
-Provides:       kernel-cachyos%{?_lto_args:-lto} > 6.12.9-cb1.0%{?_lto_args:.lto}%{?dist}
+# 各 ISA 包自身由 Name 自动提供，不再提供通用的 kernel-cachyos
 Provides:       installonlypkg(kernel)
-Obsoletes:      kernel-cachyos%{?_lto_args:-lto} <= 6.12.9-cb1.0.lto%{?_lto_args:.lto}%{?dist}
 
 BuildRequires:  bc
 BuildRequires:  bison
+BuildRequires:  diffutils
 BuildRequires:  dwarves
 BuildRequires:  elfutils-devel
+BuildRequires:  findutils
 BuildRequires:  flex
 BuildRequires:  gcc
 BuildRequires:  gettext-devel
@@ -107,6 +113,7 @@ BuildRequires:  rust, rust-src, bindgen, rustfmt, clippy
 BuildRequires:  clang
 BuildRequires:  lld
 BuildRequires:  llvm
+BuildRequires:  zstd
 
 %if %{_build_nv}
 BuildRequires:  gcc-c++
@@ -166,18 +173,15 @@ Patch10:        %{_patch_src}/misc/nvidia/0001-Enable-atomic-kernel-modesetting-
 
     case %{_hz_tick} in
         100|250|300|500|600|750|1000)
-            scripts/config -e HZ_%{_hz_tick} --set-val HZ %{_hz_tick};;
+            scripts/config -d HZ_100 -d HZ_250 -d HZ_300 -d HZ_500 -d HZ_600 -d HZ_750 -d HZ_1000
+            scripts/config -e HZ_%{_hz_tick};;
         *)
             echo "Invalid tickrate value, using default 1000"
-            scripts/config -e HZ_1000 --set-val HZ 1000;;
+            scripts/config -d HZ_100 -d HZ_250 -d HZ_300 -d HZ_500 -d HZ_600 -d HZ_750 -d HZ_1000
+            scripts/config -e HZ_1000;;
     esac
 
-    %if %{_x86_64_lvl} < 5 && %{_x86_64_lvl} > 0
-        scripts/config --set-val X86_64_VERSION %{_x86_64_lvl}
-    %else
-        echo "Invalid x86_64 ISA Level. Using x86_64_v3"
-        scripts/config --set-val X86_64_VERSION 3
-    %endif
+    scripts/config --set-val X86_64_VERSION %{_x86_64_lvl}
 
     # Enable Secure boot support
     scripts/config -e CONFIG_IMA_SECURE_AND_OR_TRUSTED_BOOT
@@ -198,6 +202,7 @@ Patch10:        %{_patch_src}/misc/nvidia/0001-Enable-atomic-kernel-modesetting-
     scripts/config -e CONFIG_PREEMPT_LAZY
 
     %if %{_build_lto}
+        scripts/config -d LTO_NONE
         scripts/config -e LTO_CLANG_THIN
     %endif
 
@@ -378,9 +383,9 @@ Recommends:     linux-firmware
         # so ensure modules.dep exists before kernel-install invokes dracut.
         depmod -a %{_kver}
         /bin/kernel-install add %{_kver} %{_kernel_dir}/vmlinuz || exit $?
-        if [[ ! -e "/boot/symvers-%{_kver}.zst" ]]; then
+        if [ ! -e "/boot/symvers-%{_kver}.zst" ]; then
             cp "%{_kernel_dir}/symvers.zst" "/boot/symvers-%{_kver}.zst"
-            if command -v restorecon &>/dev/null; then
+            if command -v restorecon >/dev/null 2>&1; then
                 restorecon "/boot/symvers-%{_kver}.zst"
             fi
         fi
@@ -388,6 +393,7 @@ Recommends:     linux-firmware
 
 %preun core
     /bin/kernel-install remove %{_kver} || exit $?
+    rm -f /boot/initramfs-%{_kver}.img /boot/symvers-%{_kver}.zst
     if [ -x /usr/sbin/weak-modules ]; then
         /usr/sbin/weak-modules --remove-kernel %{_kver} || exit $?
     fi
@@ -411,7 +417,7 @@ Provides:       kernel-modules-extra = %{_rpmver}
 Provides:       kernel-modules-uname-r = %{_kver}
 Provides:       kernel-modules-core-uname-r = %{_kver}
 Provides:       kernel-modules-extra-uname-r = %{_kver}
-Provides:       v4l2loopback-kmod = 0.14.0
+Provides:       v4l2loopback-kmod = 0.15.4
 Provides:       installonlypkg(kernel-module)
 Requires:       kernel-uname-r = %{_kver}
 
@@ -425,7 +431,6 @@ Requires:       kernel-uname-r = %{_kver}
     fi
 
 %posttrans modules
-    rm -f %{_localstatedir}/lib/rpm-state/%{name}/need_to_run_dracut_%{_kver}
     /sbin/depmod -a %{_kver}
     if [ ! -e /run/ostree-booted ]; then
         if [ -f %{_localstatedir}/lib/rpm-state/%{name}/need_to_run_dracut_%{_kver} ]; then
@@ -433,6 +438,7 @@ Requires:       kernel-uname-r = %{_kver}
             dracut -f --kver "%{_kver}" || exit $?
         fi
     fi
+    rm -f %{_localstatedir}/lib/rpm-state/%{name}/need_to_run_dracut_%{_kver}
 
 %files modules
     %dir %{_kernel_dir}
@@ -447,6 +453,7 @@ Provides:       kernel-devel = %{_rpmver}
 Provides:       kernel-devel-uname-r = %{_kver}
 Provides:       installonlypkg(kernel)
 AutoReqProv:    no
+Requires:       %{name}-core = %{_rpmver}
 Requires(pre):  findutils
 Requires:       findutils
 Requires:       perl-interpreter
@@ -474,7 +481,7 @@ Requires:       gcc
     if [ "$HARDLINK" != "no" -a -x /usr/bin/hardlink -a ! -e /run/ostree-booted ]; then
         (cd /usr/src/kernels/%{_kver} &&
         /usr/bin/find . -type f | while read f; do
-            hardlink -c /usr/src/kernels/*%{?dist}.*/$f $f > /dev/null
+            hardlink -c /usr/src/kernels/*-x64v%{_x86_64_lvl}_*%{?dist}.*/$f $f > /dev/null
         done;
         )
     fi
