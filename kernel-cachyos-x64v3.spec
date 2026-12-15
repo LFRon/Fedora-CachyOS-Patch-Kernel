@@ -12,7 +12,7 @@ ExclusiveArch:  x86_64
 
 # Linux Kernel Versions
 %define _basekver 7.3
-%define _stablekver 8
+%define _stablekver 9
 # CachyOS Linux Kernel Release from https://github.com/CachyOS/linux/releases
 %define _cachyos_release 1
 # Define patch version
